@@ -94,3 +94,63 @@ class FaultReplayReport:
             "late_retraction_exact_match": self.late_retraction_exact_match,
             "retracted_tokens": list(self.retracted_tokens),
         }
+
+
+@dataclass(frozen=True)
+class ShardFormOutcome:
+    """One shard-split / arrival-order execution form of the adjudicated epoch."""
+
+    form: str
+    shard_count: int
+    active_wells: int
+    quarantined_wells: int
+    fold_digest: str
+    baseline_digest: str
+    sum_grad_scaled: tuple[int, int, int, int]
+    updated_weights: tuple[float, float, float, float]
+    updated_bias: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "form": self.form,
+            "shard_count": self.shard_count,
+            "active_wells": self.active_wells,
+            "quarantined_wells": self.quarantined_wells,
+            "fold_digest": self.fold_digest,
+            "baseline_digest": self.baseline_digest,
+            "sum_grad_scaled": list(self.sum_grad_scaled),
+            "updated_weights": list(self.updated_weights),
+            "updated_bias": self.updated_bias,
+        }
+
+
+@dataclass(frozen=True)
+class AdjudicationConsistencyReport:
+    """Cross-shard / out-of-order / rollback-resume consistency for robust adjudication."""
+
+    all_forms_consistent: bool
+    baseline_digest: str
+    canonical_fold_digest: str
+    max_weight_abs_diff: float
+    max_grad_scaled_diff: int
+    forms: tuple[ShardFormOutcome, ...]
+    baseline_protection: dict[str, dict[str, Any]]
+    ledger_rollback_resume_consistent: bool
+    ledger_reconstruction_consistent: bool
+    adjudication_checkpoint_persisted: bool
+    all_passed: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "all_passed": self.all_passed,
+            "all_forms_consistent": self.all_forms_consistent,
+            "baseline_digest": self.baseline_digest,
+            "canonical_fold_digest": self.canonical_fold_digest,
+            "max_weight_abs_diff": self.max_weight_abs_diff,
+            "max_grad_scaled_diff": self.max_grad_scaled_diff,
+            "ledger_rollback_resume_consistent": self.ledger_rollback_resume_consistent,
+            "ledger_reconstruction_consistent": self.ledger_reconstruction_consistent,
+            "adjudication_checkpoint_persisted": self.adjudication_checkpoint_persisted,
+            "baseline_protection": self.baseline_protection,
+            "forms": [f.to_dict() for f in self.forms],
+        }

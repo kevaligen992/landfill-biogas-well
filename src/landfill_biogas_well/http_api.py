@@ -12,6 +12,7 @@ from .biogas_wal_ledger import LedgerConflictError
 from .intrusion_guard import GuardFenceError
 from .methane_grad_acc import StaleEpochError
 from .pipeline import BiogasWellPipeline
+from .well_cell_intake import CellSliceConfig
 
 ROUTE_CATALOG: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/healthz", "summary": "Liveness and WAL ledger status"},
@@ -20,6 +21,8 @@ ROUTE_CATALOG: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/api/v1/wells/epochs", "summary": "Inspect persisted epochs and active holds"},
     {"method": "POST", "path": "/api/v1/wells/rollback", "summary": "Roll back to an earlier epoch checkpoint"},
     {"method": "POST", "path": "/api/v1/wells/retract", "summary": "Retract late or faulty committed wells"},
+    {"method": "POST", "path": "/api/v1/cells/adjudicate", "summary": "Robust per-cell baseline adjudication for extreme leakage wells"},
+    {"method": "POST", "path": "/api/v1/cells/adjudication-replay", "summary": "Cross-shard/order/rollback adjudication consistency suite"},
 )
 
 
@@ -94,6 +97,40 @@ class BiogasRouter:
                     expected_epoch_version=payload.get("expected_epoch_version"),
                     expected_fence_generation=payload.get("expected_fence_generation"),
                     note=str(payload.get("note", "")),
+                    baseline_mode=str(payload.get("baseline_mode", "robust")),
+                    include_adjudication_decisions=bool(
+                        payload.get("include_adjudication_decisions", False)
+                    ),
+                )
+                return int(HTTPStatus.OK), result
+
+            if verb == "POST" and path == "/api/v1/cells/adjudicate":
+                payload = self._parse_json(body)
+                readings = payload.get("readings")
+                if not isinstance(readings, list) or not readings:
+                    return int(HTTPStatus.BAD_REQUEST), {
+                        "error": "bad_request",
+                        "detail": "readings must be a non-empty JSON list",
+                    }
+                parsed = [self._pipeline.intake.parse_reading(item) for item in readings]
+                slice_cfg = CellSliceConfig(
+                    cutoff_day=int(payload.get("cutoff_day", 120)),
+                    lookback_days=int(payload.get("lookback_days", 30)),
+                )
+                intake_slice = self._pipeline.intake.slice_window(parsed, slice_cfg)
+                report = self._pipeline.adjudicator.adjudicate_slice(intake_slice)
+                include_decisions = bool(payload.get("include_decisions", False))
+                return int(HTTPStatus.OK), {
+                    "adjudication": report.to_dict(include_decisions=include_decisions),
+                    "mask_audit": intake_slice.audit.to_dict(),
+                }
+
+            if verb == "POST" and path == "/api/v1/cells/adjudication-replay":
+                payload = self._parse_json(body)
+                result = self._pipeline.run_adjudication_consistency(
+                    n_healthy=int(payload.get("n_healthy", 80)),
+                    n_leak=int(payload.get("n_leak", 8)),
+                    seed=int(payload.get("seed", 20261210)),
                 )
                 return int(HTTPStatus.OK), result
 

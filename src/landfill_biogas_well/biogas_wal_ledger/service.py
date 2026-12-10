@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from ..flare_shard_fold.contracts import CellFoldState, ScaledVector, WellContribution
 from ..intrusion_guard.contracts import QuarantineHold
@@ -27,6 +27,8 @@ SCHEMA_STMTS = (
     "CREATE TABLE IF NOT EXISTS well_commits (commit_id INTEGER PRIMARY KEY AUTOINCREMENT, epoch_version INTEGER NOT NULL, batch_key TEXT NOT NULL, well_token TEXT NOT NULL, cell_id TEXT NOT NULL, well_id TEXT NOT NULL, sample_day INTEGER NOT NULL, sample_seq INTEGER NOT NULL, weight_scaled INTEGER NOT NULL, features_json TEXT NOT NULL, grad_json TEXT NOT NULL, yield_scaled INTEGER NOT NULL, waste_age_scaled INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, retract_reason TEXT NOT NULL DEFAULT '')",
     "CREATE INDEX IF NOT EXISTS idx_well_commits_token ON well_commits(well_token, active)",
     "CREATE TABLE IF NOT EXISTS intrusion_holds (hold_id INTEGER PRIMARY KEY AUTOINCREMENT, epoch_version INTEGER NOT NULL, fence_generation INTEGER NOT NULL, well_token TEXT NOT NULL, cell_id TEXT NOT NULL, well_id TEXT NOT NULL, o2_pct REAL NOT NULL, hazard_logit REAL NOT NULL, reason TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1)",
+    "CREATE TABLE IF NOT EXISTS cell_adjudication_checkpoints (checkpoint_id INTEGER PRIMARY KEY AUTOINCREMENT, epoch_version INTEGER NOT NULL, batch_key TEXT NOT NULL, report_digest TEXT NOT NULL, cell_count INTEGER NOT NULL, extreme_count INTEGER NOT NULL, report_json TEXT NOT NULL, created_at_ms INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_adjudication_epoch ON cell_adjudication_checkpoints(epoch_version)",
 )
 
 INSERT_EPOCH_SQL = (
@@ -42,6 +44,10 @@ INSERT_WELL_SQL = (
 INSERT_HOLD_SQL = (
     "INSERT INTO intrusion_holds (epoch_version, fence_generation, well_token, cell_id, "
     "well_id, o2_pct, hazard_logit, reason, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)"
+)
+INSERT_ADJUDICATION_SQL = (
+    "INSERT INTO cell_adjudication_checkpoints (epoch_version, batch_key, report_digest, "
+    "cell_count, extreme_count, report_json, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)"
 )
 
 
@@ -124,6 +130,7 @@ class BiogasWalLedgerService:
         updated_weights: YieldModelWeights,
         quarantine_holds: Sequence[QuarantineHold] = (),
         note: str = "",
+        adjudication_checkpoint: dict[str, Any] | None = None,
     ) -> CommitReceipt:
         """Persist an epoch checkpoint with BEGIN IMMEDIATE optimistic locking and idempotency."""
         if not batch_key.strip():
@@ -161,9 +168,30 @@ class BiogasWalLedgerService:
                 for h in quarantine_holds:
                     self._conn.execute(INSERT_HOLD_SQL, (next_epoch, cur_fence, h.well_token, h.cell_id, h.well_id, h.o2_pct, h.hazard_logit, h.reason))
 
+                adjudication_digest = ""
+                if adjudication_checkpoint is not None:
+                    adjudication_digest = str(
+                        adjudication_checkpoint.get("digest")
+                        or adjudication_checkpoint.get("report_digest")
+                        or ""
+                    )
+                    cell_count = int(adjudication_checkpoint.get("cell_count", 0) or 0)
+                    extreme_count = int(adjudication_checkpoint.get("extreme_count", 0) or 0)
+                    report_json = adjudication_checkpoint.get("report_json")
+                    if not isinstance(report_json, str):
+                        report_payload = adjudication_checkpoint.get("report")
+                        report_json = json.dumps(
+                            report_payload if report_payload is not None else {"digest": adjudication_digest},
+                            ensure_ascii=False, sort_keys=True,
+                        )
+                    self._conn.execute(
+                        INSERT_ADJUDICATION_SQL,
+                        (next_epoch, batch_key, adjudication_digest, cell_count, extreme_count, report_json, now_ms),
+                    )
+
                 self._conn.execute("UPDATE ledger_meta SET active_epoch_version = ? WHERE singleton_id = 1", (next_epoch,))
                 self._conn.execute("COMMIT")
-                return CommitReceipt(next_epoch, cur_fence, batch_key, fold_state.fold_digest, fold_state.active_wells, len(quarantine_holds), False, pw)
+                return CommitReceipt(next_epoch, cur_fence, batch_key, fold_state.fold_digest, fold_state.active_wells, len(quarantine_holds), False, pw, adjudication_digest)
             except Exception:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
@@ -265,6 +293,25 @@ class BiogasWalLedgerService:
         with self._lock:
             sql = "SELECT * FROM intrusion_holds WHERE active = 1 ORDER BY hold_id ASC" if active_only else "SELECT * FROM intrusion_holds ORDER BY hold_id ASC"
             return [dict(row) for row in self._conn.execute(sql).fetchall()]
+
+    def list_adjudication_checkpoints(self, epoch_version: int | None = None) -> list[dict[str, object]]:
+        """Query persisted cell baseline adjudication checkpoints."""
+        with self._lock:
+            if epoch_version is None:
+                sql = "SELECT * FROM cell_adjudication_checkpoints ORDER BY checkpoint_id ASC"
+                rows = self._conn.execute(sql).fetchall()
+            else:
+                sql = "SELECT * FROM cell_adjudication_checkpoints WHERE epoch_version = ? ORDER BY checkpoint_id ASC"
+                rows = self._conn.execute(sql, (epoch_version,)).fetchall()
+            result: list[dict[str, object]] = []
+            for row in rows:
+                item = dict(row)
+                try:
+                    item["report"] = json.loads(str(item.pop("report_json", "{}")))
+                except (ValueError, TypeError):
+                    item["report"] = {}
+                result.append(item)
+            return result
 
     def get_active_contributions(self) -> tuple[WellContribution, ...]:
         """Reconstruct active WellContribution tuples currently committed in the ledger."""

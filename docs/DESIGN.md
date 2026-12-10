@@ -17,14 +17,16 @@
 ```text
 well_cell_intake
    ├── leachate_gas_norm
-   │      ├── flare_shard_fold ──► methane_grad_acc ──┐
-   │      └── intrusion_guard ────────────────────────┼──► biogas_wal_ledger ──► cell_reconcile
-   └──────────────────────────────────────────────────┴─────────────────────────► cell_reconcile
+   │      ├── cell_adjudication ──► leachate_gas_norm(per-cell robust refs)
+   │      │      ├── flare_shard_fold ──► methane_grad_acc ──┐
+   │      │      └── intrusion_guard ─────────────────────────┼──► biogas_wal_ledger ──► cell_reconcile
+   │      └───────────────────────────────────────────────────┘
+   └─────────────────────────────────────────────────────────────────────────────────────► cell_reconcile
 ```
 
 - 顶层 `pipeline.py` 负责协调各子包完成提交、回滚、撤回与诊断任务；
 - `http_api.py` 将路由解析与 `ThreadingHTTPServer` 传输层解耦，便于单元测试直接校验路由行为；
-- `cli.py` 暴露 `demo`、`bench`、`fault-replay`、`serve` 四个子命令。
+- `cli.py` 暴露 `demo`、`bench`、`adjudicate`、`fault-replay`、`serve` 子命令。
 
 ## 3. 核心数值不变量机制
 
@@ -51,6 +53,20 @@ well_cell_intake
 - 相同 `batch_key` 重复提交直接返回既有回执（`idempotent_replay=True`），不重复计数；
 - 提交前比对 `expected_epoch_version` 与 `expected_fence_generation`，冲突时抛出 `LedgerConflictError`；
 - 回滚与撤回在事务内原子更新活动标记并递增 `fence_generation`，隔离下游失效状态。
+
+### 3.6 分区中位数/MAD 基准裁决与分片一致性
+
+剧烈漏气高氧井会同时污染校准基准与产气权重。两种直觉方案各有缺陷：按分片独立筛除极端井虽然能隔断反噬，但保留集合随分片切分变化，区基准本身不再唯一；对全区直接做均值/方差共算虽然简单，却会被少数极端样本拉偏中心、放大尺度，使同区健康井的 z 分数与防护权重失真。
+
+`cell_adjudication` 采用"系统裁决"的第三条路径：
+
+1. **全区共算但稳健**：对因果切片后的规范活动集合按 `cell_id` 分组，每通道以排序中位数为中心、`1.4826 × MAD` 为尺度。中位数/MAD 具有 50% 崩溃点，少数剧烈漏气井无法移动基准，也不需要先做依赖分片的硬删除。
+2. **显式逐井裁决**：`accepted / watch / extreme_leak` 三级标签同时综合氧浓度硬门控、CH4/CO2 崩塌与稳健 z 闸门；极端令牌得到 `isolation_weight=0`，与 `intrusion_guard` 的衰减权重相乘后进入整数折叠，形成"基准不被拉偏 + 极端井零贡献"的双隔断。
+3. **纯函数与规范键**：裁决只依赖按 `(cell_id, well_id, sample_day, sample_seq)` 规范化后的集合，统计量全部来自排序值；因此任意分片切分、乱序上报、微批尺寸与填充/掩码形态共享同一基准与 `adjudication_digest`。
+4. **台账闭环**：裁决快照与 epoch 在同一 `BEGIN IMMEDIATE` 事务写入 `cell_adjudication_checkpoints`；回滚提升围栏后续跑，只要输入规范集合相同，新 epoch 的折叠摘要与裁决摘要即与首次规范提交逐位一致，`well_commits` 活动行重建的折叠摘要同样一致。
+5. **线性开销**：每通道一次排序（`O(N log N)`）加线性裁决，无第三方依赖；万口压测保持秒级与数 MB~数十 MB  traced 峰值。
+
+`cell_reconcile.verify_adjudication_consistency` 将上述保证固化为 15 种分片/乱序形态的摘要/整数梯度/权重比对，以及"WAL 规范提交 → 回滚 epoch 0 → 随机分片续跑 → 活动行重建"的台账回放套件；CLI `adjudicate` 与 HTTP `/api/v1/cells/adjudication-replay` 暴露同一校验。
 
 ## 4. 后续演进建议
 

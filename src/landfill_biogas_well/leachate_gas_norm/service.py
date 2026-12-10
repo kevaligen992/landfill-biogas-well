@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal, getcontext
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from ..well_cell_intake.contracts import IntakeSlice, WellReading
 from .contracts import CellNormSummary, ChannelMoments, NormPolicy, NormalizedWellVector
@@ -133,22 +133,33 @@ class LeachateGasNormService:
         self,
         intake: IntakeSlice,
         reference: CellNormSummary | None = None,
+        reference_by_cell: Mapping[str, CellNormSummary] | None = None,
     ) -> tuple[tuple[NormalizedWellVector, ...], CellNormSummary]:
-        """Normalize active well readings using shift-safe reference moments."""
+        """Normalize active well readings using shift-safe reference moments.
+
+        ``reference`` is the legacy single scope (all cells pooled).  When
+        ``reference_by_cell`` is supplied (the robust cell-adjudication path), each
+        reading is standardized against its own cell baseline; a missing cell falls back
+        to ``reference`` and then to a summary computed from the slice itself.
+        """
         readings = intake.readings
         summary = reference if reference is not None else self.summarize_readings(readings)
         if not readings or summary.is_empty:
             return (), summary
         vectors = []
         for r in readings:
+            cell_ref = None
+            if reference_by_cell is not None:
+                cell_ref = reference_by_cell.get(r.cell_id)
+            moments_summary = cell_ref if cell_ref is not None else summary
             raw_ratio = self.safe_ch4_co2_ratio(r.ch4_pct, r.co2_pct)
             vectors.append(
                 NormalizedWellVector(
                     r.cell_id, r.well_id, r.sample_day, r.sample_seq,
-                    self._standardize_value(r.vacuum_kpa, summary.vacuum),
-                    self._standardize_value(raw_ratio, summary.ch4_co2_ratio),
-                    self._standardize_value(r.leachate_head_m, summary.leachate_head),
-                    self._standardize_value(r.gas_flow_nm3h, summary.gas_flow),
+                    self._standardize_value(r.vacuum_kpa, moments_summary.vacuum),
+                    self._standardize_value(raw_ratio, moments_summary.ch4_co2_ratio),
+                    self._standardize_value(r.leachate_head_m, moments_summary.leachate_head),
+                    self._standardize_value(r.gas_flow_nm3h, moments_summary.gas_flow),
                     raw_ratio, self._per_well_barometric_factor(r.barometric_drop_kpa),
                     r.waste_age_years, r.o2_pct, (r.ch4_pct / 100.0) * r.gas_flow_nm3h,
                 )

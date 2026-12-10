@@ -33,6 +33,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_fault.add_argument("--db", default=":memory:", help="SQLite ledger path (default: :memory:)")
 
+    p_adj = sub.add_parser(
+        "adjudicate",
+        help="Run extreme-leakage cell adjudication, shard/rollback consistency, and 10k stress",
+    )
+    p_adj.add_argument("--db", default=":memory:", help="SQLite ledger path (default: :memory:)")
+    p_adj.add_argument(
+        "--items", type=int, default=10000,
+        help="Stress population size for the 10k-well probe (default: 10000)",
+    )
+    p_adj.add_argument(
+        "--healthy", type=int, default=80,
+        help="Healthy wells in the consistency scenario (default: 80)",
+    )
+    p_adj.add_argument(
+        "--leaks", type=int, default=8,
+        help="Severe leakage wells in the consistency scenario (default: 8)",
+    )
+    p_adj.add_argument(
+        "--skip-stress", action="store_true",
+        help="Skip the large-item timing/memory stress probe",
+    )
+
     p_serve = sub.add_parser("serve", help="Start standard-library ThreadingHTTPServer API")
     p_serve.add_argument("--host", default="0.0.0.0", help="Bind host address")
     p_serve.add_argument("--port", type=int, default=8080, help="Bind TCP port")
@@ -68,6 +90,22 @@ def run_cli(argv: Sequence[str] | None = None) -> tuple[int, dict[str, object] |
             payload = pipeline.run_fault_replay()
             exit_code = 0 if payload.get("all_checks_passed") else 1
             return exit_code, payload
+        finally:
+            pipeline.close()
+
+    if args.command == "adjudicate":
+        pipeline = BiogasWellPipeline(db_path=args.db)
+        try:
+            consistency = pipeline.run_adjudication_consistency(
+                n_healthy=args.healthy, n_leak=args.leaks
+            )
+            payload: dict[str, object] = {
+                "status": "ok" if consistency.get("all_passed") else "failed",
+                "consistency": consistency,
+            }
+            if not args.skip_stress:
+                payload["stress"] = pipeline.run_adjudication_stress(items=args.items)
+            return (0 if consistency.get("all_passed") else 1), payload
         finally:
             pipeline.close()
 

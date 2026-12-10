@@ -53,6 +53,7 @@ class CommitReceipt:
     quarantined_holds: int
     idempotent_replay: bool
     weights: YieldModelWeights
+    adjudication_digest: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -60,6 +61,7 @@ class CommitReceipt:
             "batch_key": self.batch_key, "fold_digest": self.fold_digest,
             "committed_wells": self.committed_wells, "quarantined_holds": self.quarantined_holds,
             "idempotent_replay": self.idempotent_replay, "weights": self.weights.to_dict(),
+            "adjudication_digest": self.adjudication_digest,
         }
 
 

@@ -14,4 +14,10 @@ PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py" -v
 PYTHONPATH=src python3 -m pytest -q
 ```
 
-请优先使用仓库自带的 CLI 子命令（如 `demo`/`run`、`bench`、`fuzz`/`fault-replay`）进行终端探测、压测与对抗验证；启动服务时直接沿用 README 里的本地命令，去掉 `docker compose exec -T app`。
+请优先使用仓库自带的 CLI 子命令（如 `demo`、`bench`、`adjudicate`、`fault-replay`）进行终端探测、压测与对抗验证；启动服务时直接沿用 README 里的本地命令，去掉 `docker compose exec -T app`。
+
+极端漏气高氧井的分区裁决、任意分片/乱序/回滚续跑一致性与万口压测可直接运行：
+
+```sh
+PYTHONPATH=src python3 -m landfill_biogas_well.cli adjudicate --healthy 80 --leaks 8 --items 10000
+```
