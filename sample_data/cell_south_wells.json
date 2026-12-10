@@ -1,0 +1,71 @@
+{
+  "cell_id": "cell-south-02",
+  "cutoff_day": 120,
+  "batch_key": "south-2026-d120",
+  "readings": [
+    {
+      "cell_id": "cell-south-02",
+      "well_id": "SW-01",
+      "sample_day": 118,
+      "sample_seq": 1,
+      "vacuum_kpa": -2.15,
+      "ch4_pct": 53.1,
+      "co2_pct": 39.2,
+      "o2_pct": 0.8,
+      "leachate_head_m": 2.65,
+      "gas_flow_nm3h": 59.7,
+      "barometric_drop_kpa": 1.6,
+      "waste_age_years": 6.1,
+      "is_capped": false,
+      "is_padding": false
+    },
+    {
+      "cell_id": "cell-south-02",
+      "well_id": "SW-02",
+      "sample_day": 119,
+      "sample_seq": 2,
+      "vacuum_kpa": -2.95,
+      "ch4_pct": 49.4,
+      "co2_pct": 41.3,
+      "o2_pct": 2.4,
+      "leachate_head_m": 3.10,
+      "gas_flow_nm3h": 53.2,
+      "barometric_drop_kpa": 3.4,
+      "waste_age_years": 6.5,
+      "is_capped": false,
+      "is_padding": false
+    },
+    {
+      "cell_id": "cell-south-02",
+      "well_id": "SW-03",
+      "sample_day": 120,
+      "sample_seq": 3,
+      "vacuum_kpa": -2.60,
+      "ch4_pct": 54.9,
+      "co2_pct": 38.0,
+      "o2_pct": 0.6,
+      "leachate_head_m": 2.45,
+      "gas_flow_nm3h": 64.0,
+      "barometric_drop_kpa": 2.1,
+      "waste_age_years": 5.7,
+      "is_capped": false,
+      "is_padding": false
+    },
+    {
+      "cell_id": "cell-south-02",
+      "well_id": "SW-04-PAD",
+      "sample_day": 120,
+      "sample_seq": 4,
+      "vacuum_kpa": 0.0,
+      "ch4_pct": 0.0,
+      "co2_pct": 0.0,
+      "o2_pct": 0.0,
+      "leachate_head_m": 0.0,
+      "gas_flow_nm3h": 0.0,
+      "barometric_drop_kpa": 0.0,
+      "waste_age_years": 0.0,
+      "is_capped": false,
+      "is_padding": true
+    }
+  ]
+}

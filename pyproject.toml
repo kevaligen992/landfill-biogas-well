@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "landfill-biogas-well"
+version = "0.1.0"
+description = "Landfill vertical gas-well leachate micro-batch gradient accumulation and batch-invariant yield evaluation"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
